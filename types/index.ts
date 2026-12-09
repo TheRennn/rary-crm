@@ -114,6 +114,13 @@ export interface Client {
   segment: Segment;
   city: string;
   state: string;
+  address?: string;
+  socialLinks?: {
+    instagram?: string;
+    linkedin?: string;
+    facebook?: string;
+    website?: string;
+  };
   decisor: Decisor;
   contacts: Contact[];
   responsibleId: string;

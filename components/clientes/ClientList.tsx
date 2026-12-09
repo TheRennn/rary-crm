@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { useToast } from "@/components/ui/Toast";
 import type { Client } from "@/types";
+import { ClientImportButton } from "./ClientImportButton";
 import { cn, formatDate, isOverdue } from "@/lib/utils";
 import {
   CLIENT_STATUS_LABELS,
@@ -33,6 +34,7 @@ export interface ClientListProps {
   initialQuery?: string;
   kindFilter?: "CLIENTE" | "FORNECEDOR";
   onDelete?: (client: Client) => void;
+  onImported?: (clients: Client[]) => void;
 }
 
 const statusOptions = [
@@ -74,7 +76,7 @@ const periodOptions = [
   { value: "MAIS_30", label: "Mais de 30 dias" },
 ];
 
-export function ClientList({ clients, initialQuery = "", kindFilter, onDelete }: ClientListProps) {
+export function ClientList({ clients, initialQuery = "", kindFilter, onDelete, onImported }: ClientListProps) {
   const router = useRouter();
   const { toast } = useToast();
   const [query, setQuery] = useState(initialQuery);
@@ -180,6 +182,15 @@ export function ClientList({ clients, initialQuery = "", kindFilter, onDelete }:
       ),
     },
     {
+      key: "proximo-follow-up",
+      header: "Próximo retorno",
+      render: (client) => (
+        <span className={cn("text-muted", isOverdue(client.nextInteractionAt) && "text-danger")}>
+          {formatDate(client.nextInteractionAt)}
+        </span>
+      ),
+    },
+    {
       key: "acoes",
       header: "Ações",
       className: "w-14",
@@ -228,12 +239,15 @@ export function ClientList({ clients, initialQuery = "", kindFilter, onDelete }:
         title={kindFilter === "FORNECEDOR" ? "Fornecedores" : "Clientes"}
         description={`${filtered.length} ${kindFilter === "FORNECEDOR" ? "fornecedores" : "clientes"} na base`}
         actions={
-          <Link href={kindFilter === "FORNECEDOR" ? "/clientes/novo?kind=FORNECEDOR" : "/clientes/novo?kind=CLIENTE"}>
-            <Button>
-              <IconPlus className="h-4 w-4" />
-              {kindFilter === "FORNECEDOR" ? "Novo Fornecedor" : "Novo Cadastro"}
-            </Button>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {kindFilter !== "FORNECEDOR" && onImported && <ClientImportButton onImported={onImported} />}
+            <Link href={kindFilter === "FORNECEDOR" ? "/clientes/novo?kind=FORNECEDOR" : "/clientes/novo?kind=CLIENTE"}>
+              <Button>
+                <IconPlus className="h-4 w-4" />
+                {kindFilter === "FORNECEDOR" ? "Novo Fornecedor" : "Novo Cadastro"}
+              </Button>
+            </Link>
+          </div>
         }
       />
 

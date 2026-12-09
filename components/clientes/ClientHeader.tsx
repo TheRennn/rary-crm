@@ -7,8 +7,8 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { NewFollowUpModal } from "@/components/followup/NewFollowUpModal";
 import { CLIENT_STATUS_LABELS, CLIENT_STATUS_TONES } from "@/lib/constants";
-import { formatDocument } from "@/lib/utils";
-import { IconEdit, IconRefresh, IconMail, IconPhone } from "@/components/icons";
+import { formatDate, formatDocument } from "@/lib/utils";
+import { IconEdit, IconRefresh, IconMail, IconPhone, IconGlobe } from "@/components/icons";
 import { useState } from "react";
 
 export interface ClientHeaderProps {
@@ -56,6 +56,20 @@ export function ClientHeader({ client, responsibleName }: ClientHeaderProps) {
         </span>
         <span>{formatDocument(client.cpfCnpj)}</span>
         <span>Resp.: {responsibleName}</span>
+        {client.address && <span>Endereço: {client.address}</span>}
+        {client.nextInteractionAt && <span>Retornar: {formatDate(client.nextInteractionAt)}</span>}
+        {(Object.entries(client.socialLinks ?? {}) as [string, string | undefined][]).filter(([, value]) => value?.trim()).map(([network, value]) => (
+          <a
+            key={network}
+            href={socialUrl(network, value ?? "")}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 text-brand-300 hover:text-brand-200"
+          >
+            <IconGlobe className="h-3.5 w-3.5" />
+            {network.charAt(0).toUpperCase() + network.slice(1)}
+          </a>
+        ))}
       </div>
 
       <div className="flex items-center gap-2 lg:ml-auto">
@@ -80,4 +94,13 @@ export function ClientHeader({ client, responsibleName }: ClientHeaderProps) {
       />
     </div>
   );
+}
+
+function socialUrl(network: string, value: string): string {
+  const clean = value.trim();
+  if (/^https?:\/\//i.test(clean)) return clean;
+  if (network === "instagram") return `https://instagram.com/${clean.replace(/^@/, "")}`;
+  if (network === "linkedin" && !clean.includes(".")) return `https://linkedin.com/in/${clean}`;
+  if (network === "facebook" && !clean.includes(".")) return `https://facebook.com/${clean}`;
+  return `https://${clean}`;
 }

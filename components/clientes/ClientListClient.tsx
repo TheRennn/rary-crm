@@ -136,6 +136,7 @@ export function ClientListClient({ clients: initialClients, products: initialPro
           clients={clients}
           initialQuery={initialQuery}
           kindFilter={activeTab === "fornecedores" ? "FORNECEDOR" : "CLIENTE"}
+          onImported={(imported) => setClients((prev) => [...imported, ...prev])}
           onDelete={(client) => {
             setClients((prev) => prev.filter((c) => c.id !== client.id));
           }}

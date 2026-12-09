@@ -1,6 +1,6 @@
 import { createUniversalClient } from "@/lib/supabase/universal";
-import { getCompanyIdFromUser } from "@/lib/supabase/auth";
-import { formatDocument, maskPhone, stripMask, generateSupplierCode } from "@/lib/utils";
+import { getCompanyIdFromUser, getUserIdFromUser } from "@/lib/supabase/auth";
+import { formatDocument, maskPhone, stripMask, generateClientCode, generateSupplierCode } from "@/lib/utils";
 import type { Client, TimelineEntry } from "@/types";
 
 export interface CreateClientInput {
@@ -13,6 +13,9 @@ export interface CreateClientInput {
   segment: Client["segment"];
   city: string;
   state: string;
+  address?: string;
+  socialLinks?: Client["socialLinks"];
+  nextInteractionAt?: string;
   decisorName: string;
   decisorRole: string;
   decisorPhone: string;
@@ -20,7 +23,7 @@ export interface CreateClientInput {
   whatsapp?: string;
   email?: string;
   phone?: string;
-  responsibleId: string;
+  responsibleId?: string;
   status: Client["status"];
   origin: string;
   notes?: string;
@@ -42,6 +45,11 @@ function formatContacts(contacts: Client["contacts"]): Client["contacts"] {
   }));
 }
 
+function normalizeFollowUpDate(value?: string): string | null {
+  if (!value) return null;
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00.000Z` : value;
+}
+
 function rowToClient(row: Record<string, unknown>): Client {
   return {
     id: row.id as string,
@@ -56,6 +64,8 @@ function rowToClient(row: Record<string, unknown>): Client {
     segment: (row.segment as Client["segment"]) ?? "Tecnologia",
     city: (row.city as string) ?? "",
     state: (row.state as string) ?? "",
+    address: (row.address as string) ?? "",
+    socialLinks: (row.social_links as Client["socialLinks"]) ?? {},
     decisor: formatDecisor((row.decisor as Record<string, unknown>) ?? {}),
     contacts: formatContacts((row.contacts as Client["contacts"]) ?? []),
     responsibleId: (row.responsible_id as string) ?? "",
@@ -97,10 +107,13 @@ export class ClientRepository {
 
   async findByCode(code: string): Promise<Client | null> {
     const supabase = await createUniversalClient();
+    const companyId = await getCompanyIdFromUser();
+    if (!companyId) return null;
     const { data, error } = await supabase
       .from("clients")
       .select("*")
       .eq("code", code)
+      .eq("company_id", companyId)
       .single();
 
     if (error || !data) return null;
@@ -139,51 +152,29 @@ export class ClientRepository {
     }));
   }
 
-  async create(input: CreateClientInput, companyId?: string | null): Promise<Client> {
-    const supabase = await createUniversalClient();
-    const cid = companyId ?? await getCompanyIdFromUser();
-    const id = `clt-${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
+  private async nextCode(kind: Client["kind"], supabase: Awaited<ReturnType<typeof createUniversalClient>>, companyId: string) {
+    const { data, error } = await supabase.from("clients").select("code").eq("company_id", companyId);
+    if (error) throw error;
+    const codes = ((data ?? []) as { code: string }[]).map((item) => item.code);
+    return kind === "FORNECEDOR" ? generateSupplierCode(codes) : generateClientCode(codes);
+  }
 
-    const { data: existing } = await supabase
-      .from("clients")
-      .select("code")
-      .order("code", { ascending: false })
-      .limit(1);
-
-    const kind = input.kind ?? "CLIENTE";
-    let nextCode = "CLT-000001";
-    if (kind === "FORNECEDOR") {
-      nextCode = "FOR-0000001";
-      if (existing && existing.length > 0) {
-        const last = existing[0].code as string;
-        if (last.startsWith("FOR-")) {
-          const num = parseInt(last.replace("FOR-", ""), 10) + 1;
-          nextCode = `FOR-${String(num).padStart(7, "0")}`;
-        }
-      }
-    } else {
-      if (existing && existing.length > 0) {
-        const last = existing[0].code as string;
-        if (last.startsWith("CLT-")) {
-          const num = parseInt(last.replace("CLT-", ""), 10) + 1;
-          nextCode = `CLT-${String(num).padStart(6, "0")}`;
-        }
-      }
-    }
-
-    const row = {
+  private buildRow(input: CreateClientInput, companyId: string, responsibleId: string, id: string, code: string) {
+    return {
       id,
-      code: nextCode,
+      code,
       name: input.name,
       cpf_cnpj: stripMask(input.cpfCnpj),
       type: input.type,
       kind: input.kind ?? "CLIENTE",
-      company_id: cid ?? null,
+      company_id: companyId,
       company_name: input.companyName,
       company_cnpj: stripMask(input.companyCnpj),
       segment: input.segment,
       city: input.city,
       state: input.state,
+      address: input.address ?? "",
+      social_links: input.socialLinks ?? {},
       decisor: {
         name: input.decisorName,
         role: input.decisorRole,
@@ -195,40 +186,92 @@ export class ClientRepository {
         input.email ? { type: "EMAIL", value: input.email } : null,
         input.phone ? { type: "TELEFONE", value: stripMask(input.phone) } : null,
       ].filter(Boolean),
-      responsible_id: input.responsibleId,
+      responsible_id: responsibleId || null,
       status: input.status,
       origin: input.origin,
       notes: input.notes ?? null,
       created_at: new Date().toISOString(),
       last_contact_at: new Date().toISOString(),
-      next_interaction_at: null,
+      next_interaction_at: normalizeFollowUpDate(input.nextInteractionAt),
     };
+  }
 
-    const { error: insertError } = await supabase.from("clients").insert(row);
-    if (insertError) throw insertError;
+  async create(input: CreateClientInput, companyId?: string | null): Promise<Client> {
+    const supabase = await createUniversalClient();
+    const cid = companyId ?? await getCompanyIdFromUser();
+    if (!cid) throw new Error("Seu usuário não está vinculado a uma empresa. Peça ao administrador para revisar seu acesso.");
+    const responsibleId = input.responsibleId || (await getUserIdFromUser()) || "";
 
-    return {
-      id,
-      code: nextCode,
-      name: input.name,
-      cpfCnpj: input.cpfCnpj,
-      type: input.type,
-      kind: input.kind ?? "CLIENTE",
-      companyId: cid ?? "",
-      companyName: input.companyName,
-      companyCnpj: input.companyCnpj,
-      segment: input.segment,
-      city: input.city,
-      state: input.state,
-      decisor: { name: input.decisorName, role: input.decisorRole, phone: input.decisorPhone, email: input.decisorEmail },
-      contacts: row.contacts as Client["contacts"],
-      responsibleId: input.responsibleId,
-      status: input.status,
-      origin: input.origin,
-      notes: input.notes,
-      createdAt: row.created_at,
-      lastContactAt: row.last_contact_at,
-    };
+    let lastError: Error | null = null;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const id = globalThis.crypto?.randomUUID?.() ?? `clt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      const nextCode = await this.nextCode(input.kind ?? "CLIENTE", supabase, cid);
+      const row = this.buildRow(input, cid, responsibleId, id, nextCode);
+
+      const { error: insertError } = await supabase.from("clients").insert(row);
+      if (!insertError) {
+        return {
+          id,
+          code: nextCode,
+          name: input.name,
+          cpfCnpj: input.cpfCnpj,
+          type: input.type,
+          kind: input.kind ?? "CLIENTE",
+          companyId: cid,
+          companyName: input.companyName,
+          companyCnpj: input.companyCnpj,
+          segment: input.segment,
+          city: input.city,
+          state: input.state,
+          address: input.address ?? "",
+          socialLinks: input.socialLinks ?? {},
+          decisor: { name: input.decisorName, role: input.decisorRole, phone: input.decisorPhone, email: input.decisorEmail },
+          contacts: row.contacts as Client["contacts"],
+          responsibleId,
+          status: input.status,
+          origin: input.origin,
+          notes: input.notes,
+          createdAt: row.created_at,
+          lastContactAt: row.last_contact_at,
+          nextInteractionAt: input.nextInteractionAt,
+        };
+      }
+
+      lastError = insertError;
+      if (insertError.code !== "23505") throw insertError;
+    }
+
+    throw new Error(`Não foi possível reservar um código único para o cadastro: ${lastError?.message ?? "tente novamente"}`);
+  }
+
+  async createMany(inputs: CreateClientInput[], companyId?: string | null): Promise<Client[]> {
+    const supabase = await createUniversalClient();
+    const cid = companyId ?? await getCompanyIdFromUser();
+    if (!cid) throw new Error("Seu usuário não está vinculado a uma empresa. Peça ao administrador para revisar seu acesso.");
+    const defaultResponsibleId = (await getUserIdFromUser()) || "";
+    const { data: existing, error: codesError } = await supabase.from("clients").select("code").eq("company_id", cid);
+    if (codesError) throw codesError;
+
+    const codes = ((existing ?? []) as { code: string }[]).map((item) => item.code);
+    const rows = inputs.map((input) => {
+      const kind = input.kind ?? "CLIENTE";
+      const code = kind === "FORNECEDOR" ? generateSupplierCode(codes) : generateClientCode(codes);
+      codes.push(code);
+      const id = globalThis.crypto?.randomUUID?.() ?? `clt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      const responsibleId = input.responsibleId || defaultResponsibleId;
+      return this.buildRow(input, cid, responsibleId, id, code);
+    });
+
+    const { data, error } = await supabase.from("clients").insert(rows).select();
+    if (error?.code === "23505") {
+      // Uma inclusão concorrente pode reservar um dos códigos após a consulta em lote.
+      // Recrie em sequência para recalcular e reservar cada código individualmente.
+      const imported: Client[] = [];
+      for (const input of inputs) imported.push(await this.create(input, cid));
+      return imported;
+    }
+    if (error) throw error;
+    return (data ?? []).map(rowToClient);
   }
 
   async update(id: string, input: Partial<CreateClientInput>): Promise<Client> {
@@ -242,6 +285,9 @@ export class ClientRepository {
     if (input.segment !== undefined) row.segment = input.segment;
     if (input.city !== undefined) row.city = input.city;
     if (input.state !== undefined) row.state = input.state;
+    if (input.address !== undefined) row.address = input.address;
+    if (input.socialLinks !== undefined) row.social_links = input.socialLinks;
+    if (input.nextInteractionAt !== undefined) row.next_interaction_at = normalizeFollowUpDate(input.nextInteractionAt);
     if (input.decisorName !== undefined || input.decisorRole !== undefined || input.decisorPhone !== undefined || input.decisorEmail !== undefined) {
       row.decisor = {
         name: input.decisorName ?? "",

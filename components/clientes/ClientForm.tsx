@@ -153,6 +153,7 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
   const isEditing = !!editClient;
   const [code, setCode] = useState(editClient?.code ?? "");
   const [submitting, setSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   const [nome, setNome] = useState(editClient?.name ?? "");
   const [doc, setDoc] = useState(editClient?.cpfCnpj ?? "");
@@ -163,6 +164,12 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
   const [segmento, setSegmento] = useState<string>(editClient?.segment ?? "");
   const [cidade, setCidade] = useState(editClient?.city ?? "");
   const [uf, setUf] = useState(editClient?.state ?? "");
+  const [endereco, setEndereco] = useState(editClient?.address ?? "");
+  const [instagram, setInstagram] = useState(editClient?.socialLinks?.instagram ?? "");
+  const [linkedin, setLinkedin] = useState(editClient?.socialLinks?.linkedin ?? "");
+  const [facebook, setFacebook] = useState(editClient?.socialLinks?.facebook ?? "");
+  const [website, setWebsite] = useState(editClient?.socialLinks?.website ?? "");
+  const [proximoFollowUp, setProximoFollowUp] = useState(editClient?.nextInteractionAt?.slice(0, 10) ?? "");
   const [decisorNome, setDecisorNome] = useState(editClient?.decisor.name ?? "");
   const [decisorCargo, setDecisorCargo] = useState(editClient?.decisor.role ?? "");
   const [decisorTelefone, setDecisorTelefone] = useState(editClient?.decisor.phone ?? "");
@@ -171,7 +178,7 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
   const [contatoEmail, setContatoEmail] = useState(editClient?.contacts.find((contact) => contact.type === "EMAIL")?.value ?? "");
   const [contatoTelefone, setContatoTelefone] = useState(editClient?.contacts.find((contact) => contact.type === "TELEFONE")?.value ?? "");
   const [responsavel, setResponsavel] = useState(editClient?.responsibleId ?? "");
-  const [status, setStatus] = useState<string>(editClient?.status ?? "");
+  const [status, setStatus] = useState<string>(editClient?.status ?? "NOVO");
   const [origem, setOrigem] = useState(editClient?.origin ?? "");
   const [pais, setPais] = useState("BR");
   const [obs, setObs] = useState(editClient?.notes ?? "");
@@ -195,6 +202,17 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setSaveError("");
+    const cnpj = empresaCnpj.replace(/\D/g, "");
+    if (cnpj && !isValidCnpj(cnpj)) {
+      setSaveError("CNPJ inválido. Confira os 14 dígitos ou deixe o campo vazio para preencher depois.");
+      return;
+    }
+    const documentDigits = doc.replace(/\D/g, "");
+    if ((tipo === "PESSOA_JURIDICA" && documentDigits.length > 0 || documentDigits.length === 14) && !isValidCnpj(documentDigits)) {
+      setSaveError("O CNPJ informado no campo CPF/CNPJ é inválido. Confira os 14 dígitos ou deixe o campo vazio.");
+      return;
+    }
     setSubmitting(true);
 
     try {
@@ -208,6 +226,14 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
         segment: (segmento || "Tecnologia") as Segment,
         city: cidade,
         state: uf,
+        address: endereco,
+        socialLinks: {
+          instagram,
+          linkedin,
+          facebook,
+          website,
+        },
+        nextInteractionAt: proximoFollowUp || undefined,
         decisorName: decisorNome,
         decisorRole: decisorCargo,
         decisorPhone: decisorTelefone,
@@ -239,10 +265,12 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
         router.push("/clientes");
       }
       router.refresh();
-    } catch {
+    } catch (error) {
+      const message = getClientSaveError(error);
+      setSaveError(message);
       toast({
         title: "Erro ao salvar",
-        message: isEditing ? "Não foi possível atualizar o cliente. Tente novamente." : "Não foi possível cadastrar o cliente. Tente novamente.",
+        message,
         variant: "error",
       });
     } finally {
@@ -252,6 +280,11 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-8">
+      {saveError && (
+        <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">
+          {saveError}
+        </div>
+      )}
       <PageHeader
         title={isEditing ? (kind === "FORNECEDOR" ? "Editar fornecedor" : "Editar cliente") : (kind === "FORNECEDOR" ? "Novo fornecedor" : "Novo cliente")}
         description={isEditing ? `${editClient.code} — ${editClient.name}` : `Código gerado automaticamente: ${code || "..."}`}
@@ -299,7 +332,7 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
               mask="cpfCnpj"
               value={doc}
               onChange={setDoc}
-              required={tipo !== "PESSOA_FISICA"}
+              hint="Opcional na prospecção"
             />
             <Select
               id="cliente-tipo"
@@ -342,7 +375,6 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
               placeholder="Razão social ou nome fantasia"
               value={empresaNome}
               onChange={(e) => setEmpresaNome(e.target.value)}
-              required={tipo !== "PESSOA_FISICA"}
             />
             <MaskedInput
               id="empresa-cnpj"
@@ -351,7 +383,7 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
               mask="cnpj"
               value={empresaCnpj}
               onChange={setEmpresaCnpj}
-              required={tipo !== "PESSOA_FISICA"}
+              hint="Opcional. Você pode preencher depois."
             />
             <Select
               id="empresa-segmento"
@@ -361,7 +393,6 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
               icon={<IconLayers className="h-4 w-4" />}
               value={segmento}
               onChange={(e) => setSegmento(e.target.value)}
-              required={tipo !== "PESSOA_FISICA"}
             />
             <Input
               id="empresa-cidade"
@@ -369,7 +400,6 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
               placeholder="São Paulo"
               value={cidade}
               onChange={(e) => setCidade(e.target.value)}
-              required={tipo !== "PESSOA_FISICA"}
             />
             <Select
               id="empresa-uf"
@@ -379,7 +409,13 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
               icon={<IconGlobe className="h-4 w-4" />}
               value={uf}
               onChange={(e) => setUf(e.target.value)}
-              required={tipo !== "PESSOA_FISICA"}
+            />
+            <Input
+              id="empresa-endereco"
+              label="Endereço"
+              placeholder="Rua, número, bairro"
+              value={endereco}
+              onChange={(e) => setEndereco(e.target.value)}
             />
           </div>
         </CardContent>
@@ -400,7 +436,6 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
               placeholder="Nome completo"
               value={decisorNome}
               onChange={(e) => setDecisorNome(e.target.value)}
-              required={tipo !== "PESSOA_FISICA"}
             />
             <Input
               id="decisor-cargo"
@@ -408,7 +443,6 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
               placeholder="CEO, Diretor, Gerente..."
               value={decisorCargo}
               onChange={(e) => setDecisorCargo(e.target.value)}
-              required={tipo !== "PESSOA_FISICA"}
             />
             <MaskedInput
               id="decisor-telefone"
@@ -417,7 +451,6 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
               mask="phone"
               value={decisorTelefone}
               onChange={setDecisorTelefone}
-              required={tipo !== "PESSOA_FISICA"}
             />
             <Input
               id="decisor-email"
@@ -426,7 +459,6 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
               placeholder="decisor@empresa.com"
               value={decisorEmail}
               onChange={(e) => setDecisorEmail(e.target.value)}
-              required={tipo !== "PESSOA_FISICA"}
             />
           </div>
         </CardContent>
@@ -464,7 +496,30 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
               mask="phone"
               value={contatoTelefone}
               onChange={setContatoTelefone}
-              required
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Redes sociais e retorno"
+          description="Salve os perfis do prospect e programe quando retomar o contato."
+          action={<IconGlobe className="h-5 w-5 text-muted-2" />}
+        />
+        <CardContent>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Input id="cliente-instagram" label="Instagram" placeholder="@perfil ou link" value={instagram} onChange={(e) => setInstagram(e.target.value)} />
+            <Input id="cliente-linkedin" label="LinkedIn" placeholder="Link do perfil ou empresa" value={linkedin} onChange={(e) => setLinkedin(e.target.value)} />
+            <Input id="cliente-facebook" label="Facebook" placeholder="Link da página" value={facebook} onChange={(e) => setFacebook(e.target.value)} />
+            <Input id="cliente-site" label="Site" placeholder="https://empresa.com.br" value={website} onChange={(e) => setWebsite(e.target.value)} />
+            <Input
+              id="cliente-proximo-follow-up"
+              label="Próximo follow-up"
+              type="date"
+              value={proximoFollowUp}
+              onChange={(e) => setProximoFollowUp(e.target.value)}
+              hint="Data para retornar o contato"
             />
           </div>
         </CardContent>
@@ -492,7 +547,6 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
               icon={<IconUsers className="h-4 w-4" />}
               value={responsavel}
               onChange={(e) => setResponsavel(e.target.value)}
-              required
             />
             <Select
               id="comercial-status"
@@ -512,7 +566,6 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
               icon={<IconGlobe className="h-4 w-4" />}
               value={origem}
               onChange={(e) => setOrigem(e.target.value)}
-              required
             />
             <Select
               id="comercial-pais"
@@ -548,4 +601,29 @@ export default function ClientForm({ currentUserId, editClient, initialKind }: C
       </div>
     </form>
   );
+}
+
+function isValidCnpj(value: string): boolean {
+  if (!/^\d{14}$/.test(value) || /^([0-9])\1{13}$/.test(value)) return false;
+  const digit = (base: string, weights: number[]) => {
+    const sum = [...base].reduce((total, number, index) => total + Number(number) * weights[index], 0);
+    const remainder = sum % 11;
+    return remainder < 2 ? 0 : 11 - remainder;
+  };
+  const first = digit(value.slice(0, 12), [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  const second = digit(value.slice(0, 12) + first, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  return first === Number(value[12]) && second === Number(value[13]);
+}
+
+function getClientSaveError(error: unknown): string {
+  const dbError = error as { code?: string; message?: string; details?: string; hint?: string };
+  const detail = [dbError?.message, dbError?.details, dbError?.hint].filter(Boolean).join(" ");
+  const column = detail.match(/column [\"']?([a-z_]+)[\"']?/i)?.[1];
+  if (/cnpj/i.test(detail)) return "O CNPJ informado é inválido ou já está cadastrado. Confira o número ou deixe em branco.";
+  if (dbError?.code === "23505") return "Já existe um cadastro com esse código ou documento. Atualize a página e tente novamente.";
+  if (dbError?.code === "23502") return `O banco exige o campo ${column ? `“${column}”` : "indicado"}. Preencha-o ou fale com o suporte.`;
+  if (dbError?.code === "23514") return `Um campo contém um valor não aceito${column ? ` (${column})` : ""}. Confira o status e os dados do cadastro.`;
+  if (dbError?.code === "42501") return "Seu usuário não tem acesso à empresa para salvar este cadastro. Peça ao administrador para revisar seu vínculo.";
+  if (/address|social_links/i.test(detail) && /does not exist|schema cache/i.test(detail)) return "A atualização do banco para endereço e redes sociais ainda não foi aplicada. Tente novamente em alguns minutos.";
+  return detail ? `Não foi possível salvar: ${detail}` : "Não foi possível salvar. Confira os campos e tente novamente.";
 }
