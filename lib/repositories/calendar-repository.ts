@@ -1,4 +1,5 @@
 import { createUniversalClient } from "@/lib/supabase/universal";
+import { getUserIdFromUser } from "@/lib/supabase/auth";
 import type { CalendarEvent } from "@/types";
 
 function rowToEvent(row: Record<string, unknown>): CalendarEvent {
@@ -22,10 +23,14 @@ export type UpdateCalendarEventInput = Partial<CreateCalendarEventInput>;
 export class CalendarRepository {
   async findAll(_companyId?: string | null): Promise<CalendarEvent[]> {
     const supabase = await createUniversalClient();
+    const userId = await getUserIdFromUser();
+
+    if (!userId) return [];
 
     const { data, error } = await supabase
       .from("calendar_events")
       .select("*")
+      .eq("responsible_id", userId)
       .order("date", { ascending: true });
 
     if (error || !data) return [];
@@ -34,7 +39,10 @@ export class CalendarRepository {
 
   async create(input: CreateCalendarEventInput): Promise<CalendarEvent> {
     const supabase = await createUniversalClient();
-    const id = `evt-${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
+    const userId = await getUserIdFromUser();
+    if (!userId) throw new Error("Não foi possível identificar o usuário responsável.");
+
+    const id = `evt-${crypto.randomUUID()}`;
 
     const row = {
       id,
@@ -46,6 +54,8 @@ export class CalendarRepository {
       client_id: input.clientId ?? null,
       client_name: input.clientName ?? null,
       description: input.description ?? null,
+      status: input.status ?? null,
+      responsible_id: userId,
     };
 
     const { error: insertError } = await supabase.from("calendar_events").insert(row);
@@ -55,6 +65,9 @@ export class CalendarRepository {
 
   async update(id: string, input: UpdateCalendarEventInput): Promise<CalendarEvent> {
     const supabase = await createUniversalClient();
+    const userId = await getUserIdFromUser();
+    if (!userId) throw new Error("Não foi possível identificar o usuário responsável.");
+
     const row: Record<string, unknown> = {};
     if (input.title !== undefined) row.title = input.title;
     if (input.type !== undefined) row.type = input.type;
@@ -66,15 +79,31 @@ export class CalendarRepository {
     if (input.description !== undefined) row.description = input.description ?? null;
     if (input.status !== undefined) row.status = input.status ?? null;
 
-    const { data, error } = await supabase.from("calendar_events").update(row).eq("id", id).select().single();
+    const { data, error } = await supabase
+      .from("calendar_events")
+      .update(row)
+      .eq("id", id)
+      .eq("responsible_id", userId)
+      .select()
+      .single();
     if (error) throw error;
     return rowToEvent(data);
   }
 
   async delete(id: string): Promise<void> {
     const supabase = await createUniversalClient();
-    const { error } = await supabase.from("calendar_events").delete().eq("id", id);
+    const userId = await getUserIdFromUser();
+    if (!userId) throw new Error("Não foi possível identificar o usuário responsável.");
+
+    const { data, error } = await supabase
+      .from("calendar_events")
+      .delete()
+      .eq("id", id)
+      .eq("responsible_id", userId)
+      .select("id")
+      .maybeSingle();
     if (error) throw error;
+    if (!data) throw new Error("Compromisso não encontrado ou sem permissão para excluí-lo.");
   }
 }
 

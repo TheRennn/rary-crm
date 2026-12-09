@@ -18,11 +18,9 @@ export class GoalRepository {
   async findAll(userId?: string | null): Promise<Goal[]> {
     const supabase = await createUniversalClient();
     const uid = userId ?? await getUserIdFromUser();
+    if (!uid) return [];
 
-    let query = supabase.from("goals").select("*");
-    if (uid) {
-      query = query.eq("user_id", uid);
-    }
+    const query = supabase.from("goals").select("*").eq("user_id", uid);
     const { data, error } = await query.order("created_at", { ascending: false });
 
     if (error || !data) return [];
@@ -32,11 +30,12 @@ export class GoalRepository {
   async create(input: Omit<Goal, "id">, userId?: string | null): Promise<Goal> {
     const supabase = await createUniversalClient();
     const uid = userId ?? await getUserIdFromUser();
+    if (!uid) throw new Error("Não foi possível identificar o usuário responsável.");
     const id = `goal-${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
 
     const row = {
       id,
-      user_id: uid ?? null,
+      user_id: uid,
       target_type: input.targetType,
       target_value: input.targetValue,
       period: input.period,

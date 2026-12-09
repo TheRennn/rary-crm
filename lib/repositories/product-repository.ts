@@ -28,11 +28,9 @@ export class ProductRepository {
   async findAll(userId?: string | null): Promise<Product[]> {
     const supabase = await createUniversalClient();
     const uid = userId ?? await getUserIdFromUser();
+    if (!uid) return [];
 
-    let query = supabase.from("products").select("*");
-    if (uid) {
-      query = query.eq("user_id", uid);
-    }
+    const query = supabase.from("products").select("*").eq("user_id", uid);
     const { data, error } = await query.order("created_at", { ascending: false });
 
     if (error || !data) return [];
@@ -42,11 +40,9 @@ export class ProductRepository {
   async findAllCodes(userId?: string | null): Promise<string[]> {
     const supabase = await createUniversalClient();
     const uid = userId ?? await getUserIdFromUser();
+    if (!uid) return [];
 
-    let query = supabase.from("products").select("code");
-    if (uid) {
-      query = query.eq("user_id", uid);
-    }
+    const query = supabase.from("products").select("code").eq("user_id", uid);
     const { data, error } = await query;
 
     if (error || !data) return [];
@@ -63,11 +59,12 @@ export class ProductRepository {
   async create(input: CreateProductInput, userId?: string | null): Promise<Product> {
     const supabase = await createUniversalClient();
     const uid = userId ?? await getUserIdFromUser();
+    if (!uid) throw new Error("Não foi possível identificar o usuário responsável.");
     const id = `prd-${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
 
     const row = {
       id,
-      user_id: uid ?? null,
+      user_id: uid,
       code: input.code,
       name: input.name,
       description: input.description ?? null,

@@ -71,11 +71,9 @@ export class UserRepository {
   async findActivities(userId?: string | null): Promise<Activity[]> {
     const supabase = await createUniversalClient();
     const uid = userId ?? await getUserIdFromUser();
+    if (!uid) return [];
 
-    let query = supabase.from("activities").select("*");
-    if (uid) {
-      query = query.eq("user_id", uid);
-    }
+    const query = supabase.from("activities").select("*").eq("user_id", uid);
     const { data, error } = await query.order("created_at", { ascending: false });
 
     if (error || !data) return [];
