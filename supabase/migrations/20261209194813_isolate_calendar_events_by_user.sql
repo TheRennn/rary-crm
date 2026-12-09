@@ -1,7 +1,7 @@
--- Compromissos devem pertencer ao usuário responsável, e não apenas ao cliente
+-- Compromissos devem pertencer ao usuário que os criou, e não apenas ao cliente
 -- (que é compartilhado por todos os usuários da empresa).
 ALTER TABLE public.calendar_events
-  ADD COLUMN IF NOT EXISTS responsible_id text;
+  ADD COLUMN IF NOT EXISTS owner_user_id text;
 ALTER TABLE public.calendar_events
   ADD COLUMN IF NOT EXISTS status text;
 
@@ -22,10 +22,12 @@ ALTER TABLE public.calendar_events
 -- pelo responsável do cliente, pois isso pode atribuir o compromisso errado.
 -- Eles permanecem no banco, mas ocultos até serem reatribuídos manualmente.
 
-CREATE INDEX IF NOT EXISTS idx_calendar_events_responsible_date
-  ON public.calendar_events (responsible_id, date);
+CREATE INDEX IF NOT EXISTS idx_calendar_events_owner_date
+  ON public.calendar_events (owner_user_id, date);
 
 ALTER TABLE public.calendar_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.follow_ups ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.activities ENABLE ROW LEVEL SECURITY;
 
 -- Remove qualquer política antiga, inclusive as criadas manualmente no painel.
 -- Policies permissivas se combinam por OR; deixar uma antiga ativa reabriria
@@ -38,7 +40,7 @@ BEGIN
     SELECT schemaname, tablename, policyname
     FROM pg_policies
     WHERE schemaname = 'public'
-      AND tablename IN ('calendar_events', 'follow_ups')
+      AND tablename IN ('calendar_events', 'follow_ups', 'activities')
   LOOP
     EXECUTE format(
       'DROP POLICY %I ON %I.%I',
@@ -52,12 +54,12 @@ $$;
 
 CREATE POLICY calendar_events_select ON public.calendar_events
   FOR SELECT TO authenticated
-  USING (responsible_id = (SELECT public.user_internal_id()));
+  USING (owner_user_id = (SELECT public.user_internal_id()));
 
 CREATE POLICY calendar_events_insert ON public.calendar_events
   FOR INSERT TO authenticated
   WITH CHECK (
-    responsible_id = (SELECT public.user_internal_id())
+    owner_user_id = (SELECT public.user_internal_id())
     AND (
       client_id IS NULL
       OR client_id IN (
@@ -69,9 +71,9 @@ CREATE POLICY calendar_events_insert ON public.calendar_events
 
 CREATE POLICY calendar_events_update ON public.calendar_events
   FOR UPDATE TO authenticated
-  USING (responsible_id = (SELECT public.user_internal_id()))
+  USING (owner_user_id = (SELECT public.user_internal_id()))
   WITH CHECK (
-    responsible_id = (SELECT public.user_internal_id())
+    owner_user_id = (SELECT public.user_internal_id())
     AND (
       client_id IS NULL
       OR client_id IN (
@@ -83,7 +85,7 @@ CREATE POLICY calendar_events_update ON public.calendar_events
 
 CREATE POLICY calendar_events_delete ON public.calendar_events
   FOR DELETE TO authenticated
-  USING (responsible_id = (SELECT public.user_internal_id()));
+  USING (owner_user_id = (SELECT public.user_internal_id()));
 
 -- Alinha a proteção do banco ao comportamento atual do CRM, que lista follow-ups
 -- apenas para seu responsável. As permissões anteriores também liberavam a
@@ -122,3 +124,22 @@ CREATE POLICY follow_ups_update ON public.follow_ups
 CREATE POLICY follow_ups_delete ON public.follow_ups
   FOR DELETE TO authenticated
   USING (responsible_id = (SELECT public.user_internal_id()));
+
+-- As políticas "Authenticated read/insert activities" também eram permissivas
+-- e anulavam o isolamento existente por user_id. Recria operações pessoais.
+CREATE POLICY activities_select ON public.activities
+  FOR SELECT TO authenticated
+  USING (user_id = (SELECT public.user_internal_id()));
+
+CREATE POLICY activities_insert ON public.activities
+  FOR INSERT TO authenticated
+  WITH CHECK (user_id = (SELECT public.user_internal_id()));
+
+CREATE POLICY activities_update ON public.activities
+  FOR UPDATE TO authenticated
+  USING (user_id = (SELECT public.user_internal_id()))
+  WITH CHECK (user_id = (SELECT public.user_internal_id()));
+
+CREATE POLICY activities_delete ON public.activities
+  FOR DELETE TO authenticated
+  USING (user_id = (SELECT public.user_internal_id()));

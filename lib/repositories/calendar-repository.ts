@@ -30,7 +30,7 @@ export class CalendarRepository {
     const { data, error } = await supabase
       .from("calendar_events")
       .select("*")
-      .eq("responsible_id", userId)
+      .eq("owner_user_id", userId)
       .order("date", { ascending: true });
 
     if (error || !data) return [];
@@ -55,7 +55,7 @@ export class CalendarRepository {
       client_name: input.clientName ?? null,
       description: input.description ?? null,
       status: input.status ?? null,
-      responsible_id: userId,
+      owner_user_id: userId,
     };
 
     const { error: insertError } = await supabase.from("calendar_events").insert(row);
@@ -83,7 +83,7 @@ export class CalendarRepository {
       .from("calendar_events")
       .update(row)
       .eq("id", id)
-      .eq("responsible_id", userId)
+      .eq("owner_user_id", userId)
       .select()
       .single();
     if (error) throw error;
@@ -99,7 +99,7 @@ export class CalendarRepository {
       .from("calendar_events")
       .delete()
       .eq("id", id)
-      .eq("responsible_id", userId)
+      .eq("owner_user_id", userId)
       .select("id")
       .maybeSingle();
     if (error) throw error;
